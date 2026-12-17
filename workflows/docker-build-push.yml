@@ -1,0 +1,144 @@
+name: "Build and Push Docker Image"
+
+# Reusable workflow: projects call it from the thin "Build and Push Docker Image" starter
+# template in workflow-templates/docker-build-push.yml.
+on:
+  workflow_call:
+    inputs:
+      # image name such as "my-image" or "my-org/my-image"; defaults to the repository name.
+      # it is lowercased because registries reject uppercase names (e.g. UFV-ITS/my-app)
+      image_name:
+        required: false
+        type: string
+        default: ${{ github.repository }}
+
+      registry:
+        required: false
+        type: string
+        default: "ghcr.io"
+
+      # leave empty to log in as the user who triggered the run (right for ghcr.io)
+      registry_username:
+        required: false
+        type: string
+        default: ""
+
+      docker_context:
+        required: false
+        type: string
+        default: "."
+
+      # path from the repo root; leave empty to use <docker_context>/Dockerfile
+      dockerfile:
+        required: false
+        type: string
+        default: ""
+
+      # comma-separated target platforms, e.g. "linux/amd64,linux/arm64"
+      platforms:
+        required: false
+        type: string
+        default: "linux/amd64"
+
+      # newline-separated build args, e.g. "NODE_ENV=production"
+      build_args:
+        required: false
+        type: string
+        default: ""
+
+      # set to false to only build, e.g. to validate a pull request without publishing
+      docker_push:
+        required: false
+        type: boolean
+        default: true
+
+    secrets:
+      # not needed for ghcr.io: the caller's GITHUB_TOKEN is used when this is not set
+      registry_token:
+        required: false
+
+    outputs:
+      image:
+        description: "Full image name, without a tag"
+        value: ${{ jobs.build-and-push.outputs.image }}
+      digest:
+        description: "Digest of the built image"
+        value: ${{ jobs.build-and-push.outputs.digest }}
+      tags:
+        description: "Newline-separated list of tags applied to the image"
+        value: ${{ jobs.build-and-push.outputs.tags }}
+
+# only the latest run per branch / PR is kept. Older pull request runs are cancelled, but
+# runs on branches and tags are queued instead, so a publish is never stopped halfway.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    permissions:
+      contents: read
+      packages: write
+
+    outputs:
+      image: ${{ steps.image.outputs.name }}
+      digest: ${{ steps.build.outputs.digest }}
+      tags: ${{ steps.meta.outputs.tags }}
+
+    steps:
+      - name: checkout repo
+        uses: actions/checkout@v7
+
+      - name: resolve image name
+        id: image
+        shell: bash
+        env:
+          REGISTRY: ${{ inputs.registry }}
+          IMAGE_NAME: ${{ inputs.image_name }}
+        run: echo "name=${REGISTRY}/${IMAGE_NAME,,}" >> "$GITHUB_OUTPUT"
+
+      # only needed for building non-native platforms, such as arm64 on an amd64 runner
+      - name: set up QEMU
+        if: inputs.platforms != 'linux/amd64'
+        uses: docker/setup-qemu-action@v4
+
+      - name: set up docker buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: log into registry
+        if: inputs.docker_push
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ inputs.registry }}
+          username: ${{ inputs.registry_username || github.actor }}
+          password: ${{ secrets.registry_token || github.token }}
+
+      - name: generate metadata for Docker image
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=sha,format=long
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: build and push Docker image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ inputs.docker_context }}
+          file: ${{ inputs.dockerfile }}
+          platforms: ${{ inputs.platforms }}
+          build-args: ${{ inputs.build_args }}
+          push: ${{ inputs.docker_push }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

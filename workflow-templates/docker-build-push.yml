@@ -1,88 +1,34 @@
 name: "Build and Push Docker Image"
 
+# workflow templates create a copy of the template whenever they are selected for creating a new workflow from a repository's actions menu.
+# this means any changes to the original template will not be cascaded down. In order to overcome this limitation we create
+# these templates as a thin layer over the reusable workflow under the `.github/workflows`.
+
 on:
-  workflow_call:
-    inputs:
-      runner:
-        type: string
-        default: [self-hosted, Linux] # our self-hoster runner
+  push:
+    # add test branch to this here if you have one
+    branches: [ $default-branch ]
+    # pushing a tag such as v1.2.3 publishes 1.2.3 and 1.2 tagged images
+    tags: [ "v*" ]
+  pull_request:
+  workflow_dispatch:
 
-      # this is the name of the image that will be built and pushed, such as "my-image" or "my-org/my-image". By default, it uses the repository name as the image name.
-      image_name:
-        required: false
-        type: string
-        default: ${{ github.repository }}
-
-      registry:
-        required: false
-        type: string
-        default: "ghcr.io"
-
-      docker_context:
-        required: false
-        type: string
-        default: "."
-
-      dockerfile:
-        required: false
-        type: string
-        default: "Dockerfile"
-
-      # this is useful for cases where you want to build the image but not push it on every workflow run, such as in a PR validation workflow.
-      docker_push:
-        required: false
-        type: boolean
-        default: true
-
-    secrets:
-      registry_token:
-        required: true # use ${{ secrets.GITHUB_TOKEN }} from the caller for GitHub Container Registry
-
-# this ensures that if multiple runs of this workflow are triggered in a short time (such as from a PR with many commits), only the most recent run will execute.
-# this is helpful to avoid unnecessary builds and pushes of Docker images.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
+  packages: write
 
 jobs:
   build-and-push:
-    runs-on: ${{ inputs.runner }}
-
-    permissions:
-      contents: read
-      packages: write
-
-    steps:
-      - name: checkout repo
-        uses: actions/checkout@v4
-
-      - name: set up docker buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: log into registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ inputs.registry }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.registry_token }}
-
-      - name: generate metadata for Docker image
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ inputs.registry }}/${{ inputs.image_name }}
-          tags: |
-            type=sha,format=long
-            type=ref,event=branch
-            type=ref,event=tag
-
-      - name: build and push Docker image
-        uses: docker/build-push-action@v6
-        with:
-          context: ${{ inputs.docker_context }}
-          file: ${{ inputs.dockerfile }}
-          push: ${{ inputs.docker_push }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+    # the build lives in the org's shared reusable workflow, so fixes there reach every repo
+    uses: UFV-ITS/.github/.github/workflows/docker-build-push.yml@main
+    with:
+      # pull requests only check that the image builds; nothing is published
+      docker_push: ${{ github.event_name != 'pull_request' }}
+      # uncomment to override the defaults
+      # docker_context: "./app"            # default: "."
+      # dockerfile: "./app/Dockerfile"     # default: <docker_context>/Dockerfile
+      # platforms: "linux/amd64,linux/arm64"
+      # registry: "ghcr.io"
+    # uncomment for a registry other than ghcr.io; ghcr.io uses the GITHUB_TOKEN automatically
+    # secrets:
+    #   registry_token: ${{ secrets.REGISTRY_TOKEN }}

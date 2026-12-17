@@ -1,0 +1,61 @@
+name: "Node / TypeScript CI"
+
+# Reusable workflow: projects call it from the thin "Node / TypeScript CI" starter
+# template in workflow-templates/node-ts-ci.yml.
+# It assumes npm with a committed package-lock.json. Optional checks run only when
+# the matching script exists in package.json (lint, format:check, test, build).
+on:
+  workflow_call:
+    inputs:
+      # any value actions/setup-node accepts, such as "26", "24.x", or "lts/*"
+      node-version:
+        required: false
+        type: string
+        default: "lts/*"
+
+# only the latest run per branch / PR is kept; older in-progress runs are cancelled
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: checkout repo
+        uses: actions/checkout@v4
+
+      - name: setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+
+      - name: install deps
+        run: npm ci
+
+      - name: audit production deps
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: lint
+        run: npm run lint --if-present
+
+      - name: check formatting
+        run: npm run format:check --if-present
+
+      - name: type check
+        # uses the root tsconfig.json
+        run: npx tsc --noEmit
+
+      - name: run tests
+        run: npm run test --if-present
+        env:
+          CI: true
+
+      - name: build
+        run: npm run build --if-present

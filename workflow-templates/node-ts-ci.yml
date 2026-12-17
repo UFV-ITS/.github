@@ -1,0 +1,23 @@
+name: "Node / TypeScript CI"
+
+# workflow templates create a copy of the template whenever they are selected for creating a new workflow from a repository's actions menu.
+# this means any changes to the original template will not be cascaded down. In order to overcome this limitation we create
+# these templates as a thin layer over the reusable workflow under the `.github/workflows`.
+
+on:
+  push:
+    # add test branch to this here if you have one
+    branches: [ $default-branch ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    # the checks live in the org's shared reusable workflow, so fixes there reach every repo
+    uses: UFV-ITS/.github/.github/workflows/node-ts-ci.yml@main
+    with:
+      # any value actions/setup-node accepts, such as "26", "24.x", or "lts/*" (default)
+      node-version: "lts/*"

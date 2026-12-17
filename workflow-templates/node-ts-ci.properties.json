@@ -1,0 +1,13 @@
+{
+  "name": "Node / TypeScript CI",
+  "description": "Install, audit, lint, type check, test and build a TypeScript web app using the org's shared Node CI workflow.",
+  "iconName": "octicon code",
+  "categories": [
+    "continuous-integration",
+    "TypeScript",
+    "JavaScript"
+  ],
+  "filePatterns": [
+    "tsconfig.json$"
+  ]
+}

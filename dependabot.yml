@@ -1,0 +1,48 @@
+version: 2
+updates:
+  # Enable version updates for npm
+  - package-ecosystem: npm
+    # Look for `package.json` and `lock` files in the `root` or `packages` directory
+    directories:
+      - "/"
+      - "/packages/*"
+    # Check the npm registry for updates every day (weekdays)
+    schedule:
+      interval: daily
+    # wait default-days before opening PRs to avoid supply-chain issues
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 6
+    # group updates into fewer, targeted pull requests
+    groups:
+      dev-minor-patch-deps:
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"
+      prod-minor-patch-deps:
+        dependency-type: "production"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Enable version updates for Docker
+  - package-ecosystem: docker
+    # Look for a `Dockerfile` in the `root` directory
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+
+  # Enable version updates for GitHub Actions
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      actions:
+        patterns:
+          - "*"
